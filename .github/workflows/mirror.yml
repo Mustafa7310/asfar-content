@@ -1,0 +1,45 @@
+name: mirror
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/mirror.yml"]
+permissions:
+  contents: write
+env:
+  IDS: "grc_gtr"
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request as u
+          B='https://bible.helloao.org'
+          g=lambda p:json.load(u.urlopen(B+p))
+          def w(p,o):
+              os.makedirs(os.path.dirname(p),exist_ok=True)
+              json.dump(o,open(p,'w',encoding='utf-8'),ensure_ascii=False,separators=(',',':'))
+          T={t['id']:t for t in g('/api/available_translations.json')['translations']}
+          done=[]
+          for i in os.environ['IDS'].split():
+              t=T[i]
+              if not t['license'].get('publicDomain'):
+                  print('skip (not public domain):',i); continue
+              c=g('/api/%s/complete.json'%i); d='api/'+i
+              w(d+'/books.json',g('/api/%s/books.json'%i))
+              for b in c['books']:
+                  bk={k:b[k] for k in ('id','name','commonName','title','order','numberOfChapters','totalNumberOfVerses')}
+                  for ch in b['chapters']:
+                      w('%s/%s/%d.json'%(d,b['id'],ch['chapter']['number']),{'translation':c['translation'],'book':bk,'chapter':ch['chapter'],'numberOfVerses':ch['numberOfVerses']})
+              w(d+'/meta.json',{'id':i,'license':t['license'],'licenseUrl':t['licenseUrl'],'source':B+'/api/'+i+'/complete.json','sha256':t.get('sha256')})
+              done.append(i)
+          w('api/mirrored.json',{'ids':done})
+          PY
+      - name: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "mirror open-licence texts" && git push)

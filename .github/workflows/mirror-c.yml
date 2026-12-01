@@ -1,0 +1,54 @@
+name: mirror-commentaries
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/mirror-c.yml"]
+permissions:
+  contents: write
+env:
+  # Only commentaries verified Public Domain (CrossWire ModInfo "Distribution License: Public Domain" or CC Public Domain Mark per helloao). Geneva is excluded: its licence field is empty.
+  CIDS: "catena spurious jamieson-fausset-brown john-gill keil-delitzsch adam-clarke barnes john-calvin calvincommentaries lightfoot luther dutkant rieger mak abbott"
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        run: |
+          python3 - <<'PY'
+          import json,os,time,urllib.request as u
+          from concurrent.futures import ThreadPoolExecutor
+          B='https://bible.helloao.org'
+          def raw(p):
+              for k in range(4):
+                  try: return u.urlopen(u.Request(B+p,headers={'User-Agent':'asfar-mirror'}),timeout=60).read()
+                  except Exception as e:
+                      if k==3: raise
+                      time.sleep(2+k*3)
+          def save(p,b):
+              os.makedirs(os.path.dirname(p),exist_ok=True); open(p,'wb').write(b)
+          done=[]
+          for i in os.environ['CIDS'].split():
+              d='api/c/'+i
+              bb=raw('/api/c/%s/books.json'%i); save(d+'/books.json',bb)
+              jobs=[]
+              for b in json.loads(bb)['books']:
+                  for ch in range(1,int(b['numberOfChapters'])+1): jobs.append((b['id'],ch))
+              def one(j):
+                  try: save('%s/%s/%d.json'%(d,j[0],j[1]),raw('/api/c/%s/%s/%d.json'%(i,j[0],j[1])))
+                  except Exception as e: print('missing',i,j,e)
+              with ThreadPoolExecutor(4) as ex: list(ex.map(one,jobs))
+              done.append(i); print('done',i,len(jobs),flush=True)
+          m={}
+          try: m=json.load(open('api/mirrored.json'))
+          except Exception: pass
+          m['commentaries']=done
+          json.dump(m,open('api/mirrored.json','w'),separators=(',',':'))
+          PY
+      - name: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "mirror open-licence commentaries" && git pull --rebase -q && git push)

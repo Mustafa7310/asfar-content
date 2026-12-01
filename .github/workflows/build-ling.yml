@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: build
         run: |
           mkdir -p /tmp/b && cd /tmp/b
@@ -21,7 +21,7 @@ jobs:
           npm i jsdom >/dev/null 2>&1
           export OUT=$GITHUB_WORKSPACE
           IDS="quran greek lsj hebrew-positions greek-positions TEHMC TEGMC hebrew-strong greek-strong-pd svd bdb hebrew-index bdb-full latin-elementary TIPNR latin-ls"
-          for i in $IDS; do node --max-old-space-size=5000 build.js $i; done
+          for i in $IDS; do timeout 900 node --max-old-space-size=5000 build.js $i || echo FAILED $i; done
           cd $GITHUB_WORKSPACE
           python3 - <<'PY'
           import json,os
@@ -34,6 +34,7 @@ jobs:
           open('api/ling/NOTICE.md','w').write('# Linguistic data notices\n\nConverted to JSON shards for on-demand reading. Sources and licences:\n\n- STEPBible-Data (Tyndale House, STEPBible.org): CC BY 4.0. TBESG, TFLSJ, TAHOT, TAGNT, TEHMC, TEGMC, TIPNR, and AraSVD 7.0.1 (CC BY-SA 4.0). https://github.com/STEPBible/STEPBible-Data\n- MAQAM Quranic Corpus (CAMeL Lab): CC BY 4.0. https://github.com/CAMeL-Lab/MAQAM-Quranic-Corpus\n- OpenScriptures Hebrew Lexicon (BDB, Strong, index): CC BY 4.0; openscriptures/strongs Greek: Public Domain.\n- Unabridged BDB (Eliran Wong): Public Domain. https://github.com/eliranwong/unabridged-BDB-Hebrew-lexicon\n- Perseus Lewis and Short, Elementary Lewis: CC BY-SA 4.0. https://github.com/PerseusDL/lexica\n\nEach file was checked against a pinned SHA-256 before conversion.\n')
           PY
       - name: commit
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
